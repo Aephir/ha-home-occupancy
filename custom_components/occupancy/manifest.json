@@ -1,5 +1,7 @@
 {
-  "codeowners": ["@Aephir"],
+  "codeowners": [
+    "@Aephir"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/Aephir/ha-home-occupancy",
@@ -8,5 +10,5 @@
   "iot_class": "local_push",
   "name": "Home Occupancy",
   "requirements": [],
-  "version": "0.2.5"
+  "version": "0.3.0"
 }

@@ -13,6 +13,8 @@ from .const import (
     DOMAIN,
     PRESENCE_SENSOR,
     CONF_NAME,
+    CONF_PRIORITY,
+    CONF_PRIORITY_PEOPLE,
     CONF_HOME_OCCUPANCY,
     CONF_ADD_ANOTHER
 )
@@ -25,13 +27,15 @@ DATA_SCHEMA = vol.Schema(
     {
         vol.Required(PRESENCE_SENSOR): str,  # cv.entity_id,
         vol.Required(CONF_NAME): str,  # cv.string,
+        vol.Optional(CONF_PRIORITY, default=False): bool,
         vol.Optional(CONF_ADD_ANOTHER): bool,  # cv.boolean,
     }
 )
 
 RECONFIG_OPTIONS = {
     "full": "Full Reconfiguration",
-    "add": "Add New Entities"
+    "add": "Add New Entities",
+    "priority": "Choose Priority People",
 }
 
 async def async_validate_input_entity_id(hass: HomeAssistant, data: dict) -> dict[str, Any]:
@@ -100,7 +104,8 @@ class HomeOccupancyConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self.number_of_sensors += 1
                 self.data[f"sensor_{self.number_of_sensors}"] = {
                     PRESENCE_SENSOR: user_input[PRESENCE_SENSOR],
-                    CONF_NAME: str(user_input[CONF_NAME])
+                    CONF_NAME: str(user_input[CONF_NAME]),
+                    CONF_PRIORITY: bool(user_input.get(CONF_PRIORITY, False)),
                 }
 
                 self.data["number_of_sensors"] = self.number_of_sensors
@@ -143,6 +148,9 @@ class HomeOccupancyOptionsFlow(config_entries.OptionsFlow):
                 # Handle adding new entities here
                 self._load_existing()
                 return await self.async_step_add_entities()
+            elif user_input["reconfig_option"] == "priority":
+                self._load_existing()
+                return await self.async_step_priority()
 
         return self.async_show_form(
             step_id="init",
@@ -167,7 +175,8 @@ class HomeOccupancyOptionsFlow(config_entries.OptionsFlow):
                 self.number_of_sensors += 1
                 self.data[f"sensor_{self.number_of_sensors}"] = {
                     PRESENCE_SENSOR: user_input[PRESENCE_SENSOR],
-                    CONF_NAME: str(user_input[CONF_NAME])
+                    CONF_NAME: str(user_input[CONF_NAME]),
+                    CONF_PRIORITY: bool(user_input.get(CONF_PRIORITY, False)),
                 }
                 self.data["number_of_sensors"] = self.number_of_sensors
 
@@ -180,6 +189,24 @@ class HomeOccupancyOptionsFlow(config_entries.OptionsFlow):
         # If there is no user input or there were errors, show the form again, including any errors that were found with the input.
         return self.async_show_form(
             step_id="user", data_schema=DATA_SCHEMA, errors=errors
+        )
+
+    async def async_step_priority(self, user_input=None):
+        """Tick which of the configured people count as priority people."""
+        names = {key: val[CONF_NAME] for key, val in sorted(self.data.items())}
+        if user_input is not None:
+            chosen = set(user_input.get(CONF_PRIORITY_PEOPLE, []))
+            for key, val in self.data.items():
+                self.data[key] = {**val, CONF_PRIORITY: key in chosen}
+            self.data["number_of_sensors"] = self.number_of_sensors
+            return self.async_create_entry(title=None, data=self.data)
+
+        current = [key for key, val in self.data.items() if val.get(CONF_PRIORITY, False)]
+        return self.async_show_form(
+            step_id="priority",
+            data_schema=vol.Schema({
+                vol.Optional(CONF_PRIORITY_PEOPLE, default=current): cv.multi_select(names)
+            }),
         )
 
     async def async_step_add_entities(self, user_input=None):

@@ -20,7 +20,7 @@ async def async_setup_entry(
 ) -> bool:
     """Set up platform from a ConfigEntry."""
     integration = await async_get_integration(hass, DOMAIN)
-    _LOGGER.info(STARTUP, integration.version)
+    _LOGGER.info("%sVersion: %s", STARTUP, integration.version)
     hass.data.setdefault(DOMAIN, {})
     hass_data = dict(entry.data)
 

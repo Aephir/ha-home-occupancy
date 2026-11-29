@@ -14,6 +14,14 @@ Provides the following:
 | Known people   | integer         | Number of known people home. "Known people" are from `person` or `device_tracker` entities |
 | Who is home    | $NAME_LIST      | List of $NAME of everyone home. Taken from `person` or `device_tracker` name               |
 | Guests         | bool            | Whether an entity ID with the string "guest" in it is home/on                               |
+| Priority home  | bool            | Whether any priority person is home                                                         |
+| Priority people home | $NAME_LIST | List of $NAME of priority people who are home                                              |
+
+### Priority occupancy
+
+A second entity, `binary_sensor.home_occupancy_priority_occupancy` ("Priority occupancy"), is on only while at least one priority person is home. Use it for automations that should follow some people only (e.g. the adults) and ignore the rest of the household. It carries the same attributes as the main sensor, scoped to the priority people. It is off when nobody is flagged as a priority person.
+
+Choose priority people with Settings -> Devices & Services -> Home Occupancy -> Configure -> Choose Priority People, or tick "Priority person" when adding an entity.
 
 ## Installation
 
