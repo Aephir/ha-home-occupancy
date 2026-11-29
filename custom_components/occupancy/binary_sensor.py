@@ -32,7 +32,9 @@ import logging
 from .const import (
     DOMAIN,
     OCCUPANCY_SENSOR,
+    PRIORITY_OCCUPANCY_SENSOR,
     PRESENCE_SENSOR,
+    CONF_PRIORITY,
     STATE_AWAY,
     CONF_NAME,
     ATTR_FRIENDLY_NAME,
@@ -41,6 +43,8 @@ from .const import (
     ATTR_LAST_TO_ARRIVE,
     ATTR_LAST_TO_LEAVE,
     ATTR_WHO_IS_HOME,
+    ATTR_PRIORITY_HOME,
+    ATTR_PRIORITY_PEOPLE_HOME,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -60,7 +64,10 @@ async def async_setup_entry(
         config.update(config_entry.options)
 
     # Initialize the binary_sensor with the configuration
-    binary_sensors = [HomeOccupancyBinarySensor(hass, config)]
+    binary_sensors = [
+        HomeOccupancyBinarySensor(hass, config),
+        PriorityOccupancyBinarySensor(hass, config),
+    ]
     async_add_entities(binary_sensors, update_before_add=True)
 
 
@@ -78,13 +85,15 @@ async def async_setup_platform(
 class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
     """Occupancy Sensor."""
 
+    _sensor_name = OCCUPANCY_SENSOR
+    _friendly_name = "Home occupancy"
+
     def __init__(self, hass: core.HomeAssistant, config):
-        _LOGGER.debug("Initializing HomeOccupancyBinarySensor class for Home Occupancy.")
+        _LOGGER.debug("Initializing %s for Home Occupancy.", type(self).__name__)
         super().__init__()
-        self.attrs: dict[str, Any] = {ATTR_FRIENDLY_NAME: "Home occupancy"}
-        self._name = OCCUPANCY_SENSOR
+        self.attrs: dict[str, Any] = {ATTR_FRIENDLY_NAME: self._friendly_name}
+        self._name = self._sensor_name
         self.entity_id = f"binary_sensor.{DOMAIN}_{self._name}"
-        self._attr_unique_id = f"{DOMAIN}_{self._name}_unique_id"
         self._attr_device_class = BinarySensorDeviceClass.OCCUPANCY
         self._state = None
         self._available = True
@@ -95,6 +104,7 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
         self.home_and_unknown_states: list[str] = self.home_states + [STATE_UNKNOWN]
         self.away_and_unknown_states: list[str] = self.away_states + [STATE_UNKNOWN]
         self.presence_sensors: list[str] = []
+        self.counted_sensors: list[str] = []
         self.last_to_leave = None
         self.last_to_arrive = None
 
@@ -128,7 +138,10 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
             self._state = last_state.state
             self.attrs.update(last_state.attributes)
 
+        # Every configured sensor is listened to (so attributes such as guests stay
+        # current); only counted_sensors decide this entity's on/off state.
         self.presence_sensors = [self.config[key][PRESENCE_SENSOR] for key in self.config if key.startswith("sensor_")]
+        self.counted_sensors = [self.config[key][PRESENCE_SENSOR] for key in self._counted_keys()]
 
         # async_track_state_change was removed in HA 2025.5; the event-based
         # tracker fires on every change, so filter to arrive/leave transitions here.
@@ -160,6 +173,17 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
             self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_START, _async_set_initial_state)
 
         _LOGGER.debug(f"Presence sensors list: {self.presence_sensors}")
+
+    def _counted_keys(self) -> list[str]:
+        """Config keys of the sensors that decide this entity's state."""
+        return [key for key in self.config if key.startswith("sensor_")]
+
+    def _priority_keys(self) -> list[str]:
+        """Config keys of the sensors flagged as priority people."""
+        return [
+            key for key in self.config
+            if key.startswith("sensor_") and self.config[key].get(CONF_PRIORITY, False)
+        ]
 
     @property
     def name(self) -> str:
@@ -214,13 +238,20 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
         # Update last to arrive and leave based on tracked changes
         new_attrs[ATTR_LAST_TO_ARRIVE] = self.last_to_arrive
         new_attrs[ATTR_LAST_TO_LEAVE] = self.last_to_leave
+        # Priority people (e.g. the adults), independent of this entity's own scope
+        priority_home = [
+            self.config[key][CONF_NAME] for key in self._priority_keys()
+            if self.check_is_on(self.config[key][PRESENCE_SENSOR])
+        ]
+        new_attrs[ATTR_PRIORITY_HOME] = bool(priority_home)
+        new_attrs[ATTR_PRIORITY_PEOPLE_HOME] = priority_home
         return new_attrs
 
     async def async_update(self, now=None) -> None:
         """Update binary_sensor"""
         new_attrs = await self.async_update_attributes()
         # Determine if anyone is home
-        anyone_home = any(self.check_is_on(sensor) for sensor in self.presence_sensors)
+        anyone_home = any(self.check_is_on(sensor) for sensor in self.counted_sensors)
         new_state = STATE_ON if anyone_home else STATE_OFF
 
         # Check for changes in attributes and state
@@ -255,17 +286,18 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
                             if isinstance(config, dict) and PRESENCE_SENSOR in config and config[
                                 PRESENCE_SENSOR] == entity_id), "unknown")
 
-        # Assign last to arrive or leave based on state
-        if new_state.state in self.home_states:
-            self.last_to_arrive = person_name
-        if new_state.state in self.away_states:
-            self.last_to_leave = person_name
+        # Assign last to arrive or leave based on state (only people this entity counts)
+        if entity_id in self.counted_sensors:
+            if new_state.state in self.home_states:
+                self.last_to_arrive = person_name
+            if new_state.state in self.away_states:
+                self.last_to_leave = person_name
 
         # Update attributes
         new_attrs = await self.async_update_attributes()
 
         # Determine if anyone is home
-        anyone_home = any(self.check_is_on(sensor) for sensor in self.presence_sensors)
+        anyone_home = any(self.check_is_on(sensor) for sensor in self.counted_sensors)
         new_sensor_state = STATE_ON if anyone_home else STATE_OFF
 
         # Check for changes in attributes
@@ -280,9 +312,8 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
     def who_is_home(self) -> dict:
         """Determine who is home and return attributes."""
         who_is_home = []
-        for key, val in self.config.items():
-            if not key.startswith("sensor_"):
-                continue
+        for key in self._counted_keys():
+            val = self.config[key]
             state = self.hass.states.get(val[PRESENCE_SENSOR])
             if state and state.state.lower() == "home":
                 who_is_home.append(val[CONF_NAME])
@@ -303,3 +334,20 @@ class HomeOccupancyBinarySensor(BinarySensorEntity, RestoreEntity):
             is_home = entity.state in self.home_states
             return is_home
         return False
+
+
+class PriorityOccupancyBinarySensor(HomeOccupancyBinarySensor):
+    """Occupancy of the priority people only (e.g. the adults of the household).
+
+    Off when no priority person is configured.
+    """
+
+    _sensor_name = PRIORITY_OCCUPANCY_SENSOR
+    _friendly_name = "Priority occupancy"
+
+    def _counted_keys(self) -> list[str]:
+        return self._priority_keys()
+
+    @property
+    def name(self) -> str:
+        return self._friendly_name

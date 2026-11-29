@@ -6,7 +6,8 @@
         "data": {
           "presence_sensor": "EntityID of a presence sensor",
           "name": "Name for the sensor",
-          "add_another": "Add another?"
+          "add_another": "Add another?",
+          "priority": "Priority person (e.g. an adult of the household)"
         },
         "description": "Enter the entity_id to use and a name for it...",
         "title": "Entity IDs"
@@ -26,10 +27,25 @@
         "data": {
           "presence_sensor": "EntityID of a presence sensor",
           "name": "Name for the sensor",
-          "add_another": "Add another?"
+          "add_another": "Add another?",
+          "priority": "Priority person (e.g. an adult of the household)"
         },
         "description": "Enter the entity_id to use and a name for it...",
         "title": "Entity IDs"
+      },
+      "init": {
+        "title": "Reconfigure Home Occupancy",
+        "description": "Full reconfiguration replaces every entity; Add appends new ones; Priority People chooses who counts for the Priority occupancy sensor.",
+        "data": {
+          "reconfig_option": "What do you want to do?"
+        }
+      },
+      "priority": {
+        "title": "Priority people",
+        "description": "Tick the people who count for the Priority occupancy sensor and the priority_home attribute.",
+        "data": {
+          "priority_people": "Priority people"
+        }
       }
     },
     "error": {
